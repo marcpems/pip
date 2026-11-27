@@ -47,6 +47,9 @@ def test():
         command(args, env=env, log="unit-tests.log")
     else:
         (OUT / "unit-tests.log").write_text(first.stdout + first.stderr)
+    command([sys.executable, "-m", "pip", "wheel", "--group", "test-common-wheels",
+             "-w", str(ROOT / "tests" / "data" / "common_wheels")],
+            log="common-wheels.log")
     command([sys.executable, "-m", "pytest",
              "tests/functional/test_install_wheel.py", "-q",
              "-k", "compiles_pyc or compile_syntax_error or compilation_blocks_cold_codecs",
@@ -159,7 +162,8 @@ def main():
     test()
     metadata = dict(
         baseline=BASE, candidate=command(["git", "rev-parse", "HEAD"]).stdout.strip(),
-        python=sys.version, executable=sys.executable, os=platform.platform(),
+        python=sys.version, pip_source_version="27.0.dev0",
+        executable=sys.executable, os=platform.platform(),
         cpu=platform.processor(), source_hashes={
             mode: hashlib.sha256(path.read_bytes()).hexdigest()
             for mode, path in [("baseline", WORK / "baseline-src" / MEMBER),
