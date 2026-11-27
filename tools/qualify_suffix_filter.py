@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 import platform
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -102,10 +104,10 @@ def sample(mode, wheel, files, py_count, compile_enabled, config, pair):
     source = ROOT / "src" if mode == "candidate" else WORK / "baseline-src"
     env = dict(os.environ, PYTHONPATH=str(source), PYTHONNOUSERSITE="1",
                PIP_CONFIG_FILE=os.devnull, PIP_DISABLE_PIP_VERSION_CHECK="1",
-               PIP_CACHE_DIR=str(WORK / "cache"), SOURCE_DATE_EPOCH="1577836800",
+               PIP_CACHE_DIR=str(WORK / "cache"),
                TEMP=str(WORK / "scratch"), TMP=str(WORK / "scratch"))
     for key in ("PYTHONHOME", "PIP_TARGET", "PIP_PREFIX", "PIP_USER",
-                "PYTHONDONTWRITEBYTECODE"):
+                "PYTHONDONTWRITEBYTECODE", "SOURCE_DATE_EPOCH"):
         env.pop(key, None)
     args = [sys.executable, "-m", "pip", "install", "--no-index",
             "--no-deps", "--no-cache-dir", "--disable-pip-version-check",
@@ -136,14 +138,28 @@ def sample(mode, wheel, files, py_count, compile_enabled, config, pair):
     import_env = dict(env, PYTHONPATH=str(lib), PYTHONDONTWRITEBYTECODE="1")
     command([sys.executable, "-c",
              "import perf_fixture; assert perf_fixture.value == 42"], env=import_env)
-    snapshot = {p.relative_to(prefix).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in prefix.rglob("*") if p.is_file()}
+    snapshot = {}
+    for path in prefix.rglob("*"):
+        if not path.is_file():
+            continue
+        content = path.read_bytes()
+        if path.suffix == ".pyc":
+            source = Path(importlib.util.source_from_cache(str(path)))
+            flags, mtime, size = struct.unpack("<III", content[4:16])
+            assert content[:4] == importlib.util.MAGIC_NUMBER
+            assert flags == 0
+            assert mtime == int(source.stat().st_mtime) & 0xFFFFFFFF
+            assert size == source.stat().st_size
+            # Validate the timestamp first; only it varies between fresh installs.
+            content = content[:8] + bytes(4) + content[12:]
+        snapshot[path.relative_to(prefix).as_posix()] = hashlib.sha256(content).hexdigest()
     snapshot_hash = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
     (OUT / f"manifest-{config}-{mode}.json").write_text(json.dumps(snapshot, indent=2))
     row = dict(config=config, pair=pair, mode=mode, seconds=elapsed,
                command=args, returncode=result.returncode, stdout=result.stdout,
                stderr=result.stderr, snapshot_sha256=snapshot_hash,
-               file_count=len(snapshot), pyc_count=len(pycs), correctness=True)
+               file_count=len(snapshot), pyc_count=len(pycs), correctness=True,
+               snapshot_semantics="pyc mtime validated then normalized; other bytes exact")
     with (OUT / "samples.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
     shutil.rmtree(prefix)
@@ -170,7 +186,7 @@ def main():
                                ("candidate", ROOT / "src" / MEMBER)]},
         conditions="Fresh identical prefix; local synthetic immutable wheel; no network "
                    "or pip cache during samples; OS cache warm/uncontrolled; "
-                   "SOURCE_DATE_EPOCH=1577836800; no security policy changes",
+                   "default timestamp pycs; no security policy changes",
         metric="Whole pip install subprocess wall time, not environment creation",
     )
     (OUT / "environment.json").write_text(json.dumps(metadata, indent=2))
@@ -205,7 +221,7 @@ def main():
             "paired_median_savings_seconds": statistics.median(deltas),
             "paired_median_savings_percent": statistics.median(
                 [(a - b) / a * 100 for a, b in zip(groups["baseline"], groups["candidate"])]),
-            "all_outputs_identical": True,
+            "all_normalized_outputs_identical": True,
         }
         (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
         print(json.dumps({config: summary[config]}), flush=True)
