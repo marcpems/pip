@@ -36,7 +36,7 @@ def command(args, *, env=None, log=None, check=True):
 
 def test():
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
-    args = [sys.executable, "-m", "pytest", "tests/unit/test_wheel.py", "-q",
+    args = [sys.executable, "-m", "pytest", "tests/unit/test_wheel.py", "-q", "--color=no",
             "--basetemp", str(WORK / "unit-tmp")]
     first = command(args, env=env, log="initial-tests.log", check=False)
     if first.returncode:
@@ -51,13 +51,13 @@ def test():
              "-w", str(ROOT / "tests" / "data" / "common_wheels")],
             log="common-wheels.log")
     command([sys.executable, "-m", "pytest",
-             "tests/functional/test_install_wheel.py", "-q",
+             "tests/functional/test_install_wheel.py", "-q", "--color=no",
              "-k", "compiles_pyc or compile_syntax_error or compilation_blocks_cold_codecs",
              "--basetemp", str(WORK / "functional-tmp")],
             env=env, log="functional-tests.log")
     env["PYTHONPATH"] = str(WORK / "baseline-src")
     negative = command([sys.executable, "-m", "pytest",
-                        "tests/unit/test_wheel.py", "-q",
+                        "tests/unit/test_wheel.py", "-q", "--color=no",
                         "-k", "test_compilation_filters_non_python_files_before_stat",
                         "--basetemp", str(WORK / "negative-tmp")],
                        env=env, log="baseline-regression-negative.log", check=False)
