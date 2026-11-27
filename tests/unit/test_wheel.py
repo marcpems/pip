@@ -231,6 +231,52 @@ def test_wheel_compilation_import_error(
     assert wheel._compile_wheel_file(str(path)) is False
 
 
+@pytest.mark.parametrize("pycompile", [True, False])
+@pytest.mark.parametrize("source_is_file", [True, False])
+def test_compilation_filters_non_python_files_before_stat(
+    tmp_path: Path, pycompile: bool, source_is_file: bool
+) -> None:
+    path = make_wheel(
+        "sample",
+        "1.0",
+        extra_files={
+            "sample/__init__.py": "value = 42\n",
+            "sample/data.txt": "not Python source\n",
+            "sample/upper.PY": "not Python source\n",
+        },
+    ).save_to_dir(tmp_path)
+    scheme = get_scheme("sample", home=str(tmp_path / "installed"))
+    source = os.path.join(scheme.purelib, "sample", "__init__.py")
+    original_isfile = os.path.isfile
+
+    def isfile(path: str) -> bool:
+        if path == source:
+            return source_is_file
+        return original_isfile(path)
+
+    with patch.object(wheel.os.path, "isfile", side_effect=isfile) as checked:
+        wheel.install_wheel(
+            "sample",
+            str(path),
+            scheme=scheme,
+            req_description="sample",
+            pycompile=pycompile,
+        )
+
+    checked_paths = [call.args[0] for call in checked.call_args_list]
+    for name in ("data.txt", "upper.PY"):
+        assert os.path.join(scheme.purelib, "sample", name) not in checked_paths
+        assert (Path(scheme.purelib) / "sample" / name).is_file()
+    assert (source in checked_paths) == pycompile
+    pyc = wheel.importlib.util.cache_from_source(source)
+    assert os.path.exists(pyc) == (pycompile and source_is_file)
+    with (Path(scheme.purelib) / "sample-1.0.dist-info/RECORD").open() as record:
+        recorded = {row[0] for row in csv.reader(record)}
+    assert any(name.endswith(".pyc") for name in recorded) == (
+        pycompile and source_is_file
+    )
+
+
 def test_generated_file_does_not_remove_renamed_temporary_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,0 +1,2 @@
+Skip file-type checks for non-Python files when selecting wheel contents to
+byte-compile, without changing Python bytecode compilation.

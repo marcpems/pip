@@ -759,9 +759,9 @@ def _install_wheel(  # noqa: C901, PLR0915 function is too long
         # issues related to permissions on existing files.
         for installed_path in sorted(set(installed.values())):
             full_installed_path = os.path.join(lib_dir, installed_path)
-            if not os.path.isfile(full_installed_path):
-                continue
             if not full_installed_path.endswith(".py"):
+                continue
+            if not os.path.isfile(full_installed_path):
                 continue
             yield full_installed_path
 
