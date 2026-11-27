@@ -250,7 +250,7 @@ def test_compilation_filters_non_python_files_before_stat(
     original_isfile = os.path.isfile
 
     def isfile(path: str) -> bool:
-        if path == source:
+        if os.path.normpath(path) == source:
             return source_is_file
         return original_isfile(path)
 
@@ -263,7 +263,7 @@ def test_compilation_filters_non_python_files_before_stat(
             pycompile=pycompile,
         )
 
-    checked_paths = [call.args[0] for call in checked.call_args_list]
+    checked_paths = [os.path.normpath(call.args[0]) for call in checked.call_args_list]
     for name in ("data.txt", "upper.PY"):
         assert os.path.join(scheme.purelib, "sample", name) not in checked_paths
         assert (Path(scheme.purelib) / "sample" / name).is_file()
