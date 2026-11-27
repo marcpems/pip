@@ -1,0 +1,36 @@
+name: Qualify suffix filter
+on:
+  push:
+    branches: [bench/suffix-before-stat-20261127]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Record filesystem
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force qualification-results | Out-Null
+          Get-Volume | Select-Object DriveLetter,FileSystem,FileSystemLabel | ConvertTo-Json > qualification-results/filesystem.json
+      - name: Test and measure alternating pairs
+        run: python tools/qualify_suffix_filter.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: suffix-${{ matrix.os }}
+          path: qualification-results
+          retention-days: 30
